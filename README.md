@@ -852,6 +852,8 @@ The application still requires **no Node.js runtime or frontend build**. Node.js
 and Playwright are development/CI tools used only to verify the static demo and
 capture documentation images. The exporter does not load the application's
 environment configuration or open its database.
+The tooling's `.npmrc` pins the public npm registry so lockfile updates and
+Dependabot do not inherit a developer's private registry.
 
 ```bash
 make demo                           # current templates + README -> dist/
