@@ -265,7 +265,7 @@ a reverse proxy.
 
 ## 5. Deployment & configuration
 
-- Docker image: multi-stage, multi-arch (`amd64`+`arm64`), `distroless/static-debian12:nonroot`.
+- Docker image: multi-stage, multi-arch (`amd64`+`arm64`), digest-pinned `distroless/static-debian13:nonroot`.
   Build/publish via GitHub Actions → GHCR (`docker-publish.yml`) with SBOM + provenance,
   followed by a Trivy image scan.
 - Operated via `docker compose` (single app container with a persistent SQLite volume)

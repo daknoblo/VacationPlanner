@@ -31,7 +31,7 @@ RUN mkdir -p /appdata
 ############################
 # Runtime stage (multi-arch, distroless, non-root)
 ############################
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 WORKDIR /
 COPY --from=build /out/vacationplanner /vacationplanner

@@ -461,7 +461,7 @@ published together as a Pages artifact, not checked into the repository.
 | Routing   | OpenRouteService with a Haversine fallback (`internal/route`)         |
 | Export    | Print view, server-generated PDF (`internal/pdf`), iCal (`internal/ical`) |
 | PDF       | Pure-Go `go-pdf/fpdf` with embedded Go UTF-8 fonts (`internal/pdf`)  |
-| Container | Multi-stage → `gcr.io/distroless/static-debian12:nonroot`, multi-arch |
+| Container | Multi-stage → digest-pinned `gcr.io/distroless/static-debian13:nonroot`, multi-arch |
 | Quality   | golangci-lint (v2), gosec, govulncheck, CodeQL, Trivy                |
 
 ## Architecture
