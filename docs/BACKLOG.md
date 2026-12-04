@@ -54,6 +54,11 @@ each section. Keep items small and actionable; move done items to **Done**.
 
 ## Done
 
+- [x] **December security updates** — incorporate the grouped Go dependency updates,
+      fix the `x/net` HTML parser/rendering advisories and failing vulnerability check,
+      update `x/crypto` for the additional OpenPGP advisory, and use a digest-pinned
+      Debian 13 distroless runtime with updated timezone and CA data.
+
 - [x] **Descriptive route tiles and reversible route focus** — show saved short
       descriptions below driving metrics, restore the previous viewport when leaving
       route focus, and align origin/region dropdowns side by side on desktop and mobile.
