@@ -22,8 +22,8 @@ a reverse proxy.
 
 ## 2. Technology stack (project-specific)
 
-- **Language:** Go 1.26 (stdlib preferred; minimal, well-maintained dependencies).
-  Static binary, `CGO_ENABLED=0`; container builds use Go 1.26.
+- **Language:** Go 1.27 (stdlib preferred; minimal, well-maintained dependencies).
+  Static binary, `CGO_ENABLED=0`; container builds use Go 1.27.
 - **Module path:** `github.com/daknoblo/vacationplanner`.
 - **Routing:** `go-chi/chi/v5` on top of the standard `net/http`.
 - **Persistence:** **SQLite** via `modernc.org/sqlite` (pure Go, no CGO). The database
