@@ -451,7 +451,7 @@ published together as a Pages artifact, not checked into the repository.
 
 | Area      | Technology                                                            |
 | --------- | -------------------------------------------------------------------- |
-| Language  | Go 1.26 module/compatibility tests and container build (`CGO_ENABLED=0`) |
+| Language  | Go 1.27 module/compatibility tests and container build (`CGO_ENABLED=0`) |
 | Routing   | `chi/v5` on top of the standard `net/http`                           |
 | Database  | SQLite via `modernc.org/sqlite` (pure Go, no CGO), embedded migrations |
 | Frontend  | Server-rendered `html/template` + **HTMX** + **Leaflet** (vendored)  |
