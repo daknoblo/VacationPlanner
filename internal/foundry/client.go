@@ -115,11 +115,13 @@ func (c *Client) resources() []string {
 	return resources
 }
 
-// Refresh reads only explicitly configured ARM accounts. It never generates
-// content. Each account has its own budget so a main-account failure cannot
-// consume all the time allocated to a separate image account.
+// Refresh reads the explicitly configured ARM accounts, then every other
+// OpenAI/AIServices account in their resource groups. It never generates
+// content. Each account has its own budget so one failure cannot consume the
+// time allocated to another. Only configured-account failures are returned;
+// resource-group findings are recorded as warnings and cached data is kept.
 func (c *Client) Refresh(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	select {
 	case c.refreshGate <- struct{}{}:
@@ -127,6 +129,16 @@ func (c *Client) Refresh(ctx context.Context) error {
 	case <-ctx.Done():
 		return errors.New(errDiscoveryTransport)
 	}
+	configuredCtx, configuredCancel := context.WithTimeout(ctx, 45*time.Second)
+	failures := c.refreshConfigured(configuredCtx)
+	configuredCancel()
+	groupCtx, groupCancel := context.WithTimeout(ctx, 40*time.Second)
+	failures = append(failures, c.refreshGroups(groupCtx)...)
+	groupCancel()
+	return errors.Join(failures...)
+}
+
+func (c *Client) refreshConfigured(ctx context.Context) []error {
 	var failures []error
 	for i, resource := range c.resources() {
 		accountCtx, accountCancel := context.WithTimeout(ctx, 20*time.Second)
@@ -143,7 +155,7 @@ func (c *Client) Refresh(ctx context.Context) error {
 			failures = append(failures, fmt.Errorf("%s resource: %w", role, err))
 		}
 	}
-	return errors.Join(failures...)
+	return failures
 }
 
 func (c *Client) persist(ctx context.Context, resource string, catalog cachedCatalog, refreshErr error) error {
@@ -283,10 +295,16 @@ func (item armDeployment) deployment(resource string) (Deployment, error) {
 }
 
 func paginationURL(raw, resource string) (string, error) {
+	return paginationPathURL(raw, resource+"/deployments")
+}
+
+// paginationPathURL accepts only a management.azure.com link to exactly path,
+// so bearer tokens are never sent to another host or operation.
+func paginationPathURL(raw, path string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || len(raw) > 8192 || u.Scheme != "https" || u.Host != "management.azure.com" ||
 		u.User != nil || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" ||
-		!strings.EqualFold(u.Path, resource+"/deployments") {
+		!strings.EqualFold(u.Path, path) {
 		return "", errors.New(errDiscoveryPage)
 	}
 	query, err := url.ParseQuery(u.RawQuery)
@@ -299,7 +317,7 @@ func paginationURL(raw, resource string) (string, error) {
 			return "", errors.New(errDiscoveryPage)
 		}
 	}
-	u.Path = resource + "/deployments"
+	u.Path = path
 	u.RawQuery = query.Encode()
 	return u.String(), nil
 }

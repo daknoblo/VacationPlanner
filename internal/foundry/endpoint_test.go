@@ -207,7 +207,7 @@ func TestEndpointDiagnosticsPersistWithoutInference(t *testing.T) {
 			t.Fatalf("specific endpoint diagnosis was masked: %v", err)
 		}
 		snapshots, err := c.Snapshots(context.Background())
-		if err != nil || snapshots[0].Error != wantErr.Error() || !snapshots[0].Stale || len(credential.scopes) != 1 {
+		if err != nil || snapshots[0].Error != wantErr.Error() || !snapshots[0].Stale || len(credential.scopes) != 2 { // account read plus group listing
 			t.Fatalf("endpoint error not persisted before further calls: %+v %v", snapshots, err)
 		}
 		if _, err := c.ResolveChat(context.Background(), "production"); err == nil {

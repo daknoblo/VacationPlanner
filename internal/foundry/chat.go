@@ -27,12 +27,12 @@ func (c *Client) DoChat(ctx context.Context, target Target, payload []byte) ([]b
 	default:
 		return nil, errors.New("foundry chat is busy; four generation requests are already in progress")
 	}
-	expected, err := c.ResolveChat(ctx, target.Deployment)
+	expected, err := c.ResolveChat(ctx, target.Selection())
 	if err != nil {
 		return nil, err
 	}
 	if target != expected {
-		return nil, errors.New("foundry chat target does not match the configured main resource and deployment")
+		return nil, errors.New("foundry chat target does not match a discovered account and deployment")
 	}
 	if err := validateChatPayload(target, payload); err != nil {
 		return nil, err

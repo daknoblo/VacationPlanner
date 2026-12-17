@@ -116,8 +116,17 @@ func deploymentsJSON(resource, name, model, next string) string {
 	return string(body)
 }
 
+// setDiscovery installs an ARM handler for the configured accounts. The
+// resource-group listing is answered with 403 (no Reader) and is not forwarded,
+// so these tests exercise only configured-account behavior; the token request
+// for the listing is still recorded in the credential's scopes.
 func setDiscovery(c *Client, handler roundTripFunc) {
-	c.discovery.Transport = handler
+	c.discovery.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/providers/microsoft.cognitiveservices/accounts") {
+			return response(403, "denied"), nil
+		}
+		return handler(req)
+	})
 }
 
 func successDiscovery(t *testing.T, c *Client) {
@@ -255,7 +264,7 @@ func TestPaginationRejectedBeforeTokenForwarding(t *testing.T) {
 				}
 				return response(200, deploymentsJSON(mainResource, "production", "gpt-4o", next)), nil
 			})
-			if err := c.Refresh(context.Background()); err == nil || calls != 2 || len(cred.scopes) != 2 {
+			if err := c.Refresh(context.Background()); err == nil || calls != 2 || len(cred.scopes) != 3 { // 3 tokens: account, deployments, group listing
 				t.Fatalf("unsafe pagination followed: calls=%d scopes=%d err=%v", calls, len(cred.scopes), err)
 			}
 		})
@@ -550,7 +559,7 @@ func TestAccountIdentityRequired(t *testing.T) {
 	} {
 		c, _, cred := testClient(t, testConfig())
 		setDiscovery(c, func(*http.Request) (*http.Response, error) { return response(200, body), nil })
-		if err := c.Refresh(context.Background()); err == nil || len(cred.scopes) != 1 {
+		if err := c.Refresh(context.Background()); err == nil || len(cred.scopes) != 2 { // account read plus group listing
 			t.Fatalf("incomplete account followed by deployment discovery: %v", err)
 		}
 	}

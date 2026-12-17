@@ -566,11 +566,11 @@ credentials are supplied only through the runtime environment.
 
 | Variable         | Default         | Description                                                              |
 | ---------------- | --------------- | ----------------------------------------------------------------------- |
-| `AZURE_RESOURCE_ID` | –           | Full Cognitive Services **account** resource ID for text inference; required in identity mode. |
+| `AZURE_RESOURCE_ID` | –           | Full Cognitive Services **account** resource ID; anchor of the discovery (its resource group is searched for further accounts); required in identity mode. |
 | `AZURE_TENANT_ID` | –             | Entra tenant ID; required in identity mode. |
 | `AZURE_CLIENT_ID` | –             | Application/client ID, **not** the service-principal object ID; required in identity mode. |
 | `AZURE_CLIENT_SECRET` | –         | Service-principal secret, runtime injection only; required in identity mode. |
-| `AZURE_IMAGE_RESOURCE_ID` | –     | Optional separate account for read-only inventory; no image generation is implemented. |
+| `AZURE_IMAGE_RESOURCE_ID` | –     | Optional separate account (and resource group) for read-only inventory; no image generation is implemented. |
 | `GEOCODER_API_KEY` | –             | Optional key for a Photon/Nominatim-compatible geocoder. Base URL in **Settings**. |
 | `ROUTER_API_KEY` | –               | Optional OpenRouteService key for driving time/distance between stops. Base URL in **Settings**. |
 | `OPENWEATHER_API_KEY` | – | Optional server-only key for OpenWeatherMap's free five-day forecast. Refresh cadence in **Settings → Weather**. |
@@ -613,8 +613,9 @@ Use a complete **account** ID, not a Foundry project URL, project name or deploy
    refreshes, never automatically select or change a saved deployment.
    While startup discovery is running, the AI settings section updates automatically
    from local status; status polling does not trigger additional Azure requests.
-3. Settings displays the **actual discovered endpoint and status read-only**. Choose an
-   actual compatible chat deployment from the main account's **select list**. A changed
+3. Settings displays the **actual discovered endpoints and status read-only**. Choose an
+   actual compatible chat deployment from the **select list**, which offers the compatible
+   deployments of every discovered account as "deployment · account". A changed
    selection is saved and checked automatically.
    A deployment alias such as `<text-deployment-name>` is not the canonical model name.
 4. The automatic check (or an explicit recheck) makes **one** inference request with
@@ -625,8 +626,13 @@ Use a complete **account** ID, not a Foundry project URL, project name or deploy
    A reasoning model may exhaust the small probe budget before producing visible text;
    that is reported as no text response, not as proof of invalid credentials.
 
-The chat deployment choice is stored **only in SQLite, per main account**, keyed by its
-hashed resource ID. Refreshes and cache loads never choose or replace a saved
+The chat deployment choice is stored **only in SQLite, per configured main account**, keyed by
+its hashed resource ID. It records the **account together with the deployment name**
+(`<account resource ID>/deployments/<name>`), because the same name can exist in several
+accounts. A selection saved by an earlier version (a bare deployment name) keeps working: it
+resolves to the main account if that carries the name, otherwise to the single account that
+does (an ambiguous name must be selected again), and is rewritten to the qualified form after
+the next discovery. Refreshes and cache loads never choose or replace a saved
 deployment automatically; an invalid saved choice remains visible and must be corrected
 explicitly. Saving an unknown or incompatible deployment is rejected. There are no manual
 endpoint, model, API-version, API-key or environment-override controls.
@@ -651,6 +657,37 @@ It excludes legacy models with incompatible message/output limits, Codex/pro-onl
 audio, realtime and unknown future names. Canonical model metadata and deployment
 capabilities must both be compatible; a deployment alias cannot bypass this.
 Reasoning models omit `temperature`; tool use is not needed by this application.
+
+### Deployments across the whole resource group
+
+Like [ai-ui](https://github.com/daknoblo/ai-ui), discovery is not limited to
+`AZURE_RESOURCE_ID`. That account stays the anchor (the same four variables, nothing new to
+configure); additionally the ARM *Accounts – List By Resource Group* operation lists the
+Cognitive Services accounts of its resource group, and of the `AZURE_IMAGE_RESOURCE_ID`
+group if that differs. Accounts of kind **OpenAI** and **AIServices** are inventoried; other
+kinds (for example Document Intelligence) are ignored. Deployments added later in other
+accounts or regions therefore appear after the next refresh without reconfiguration.
+
+- Each account has its own endpoint, derived from its own validated ARM metadata with the
+  rules above, and its own cached catalog, status and errors.
+- **Inference goes to the endpoint of the account that hosts the selected deployment**, with
+  the Cognitive Services token scope. Before a token is requested, the target must match
+  the verified, cached catalog of a discovered account of the configured groups; endpoints
+  are never taken from the browser or from unverified metadata.
+- Discovery runs at most **four accounts in parallel**, 20 seconds per account, 40 seconds for
+  the group stage, with retries only for transient ARM errors. Pagination links are followed
+  only on the exact same `management.azure.com` path, so the bearer token never reaches
+  another host or operation. At most 256 accounts are considered.
+- Failures never abort the refresh as a whole: if the group cannot be listed (typically
+  missing **Reader on the resource group**), the configured account and previously discovered
+  accounts stay usable and Settings shows a warning; if one account fails, its last good
+  catalog is kept (marked stale) and the other accounts are unaffected.
+- Newly found accounts are inventory only; nothing is selected automatically.
+
+**Roles for the service principal:** **Reader on the resource group** (to list its accounts)
+plus **Cognitive Services OpenAI User** on every account used for chat. Without Reader on the
+group, only the accounts configured through `AZURE_RESOURCE_ID` / `AZURE_IMAGE_RESOURCE_ID`
+are used, with a warning in Settings.
 
 `AZURE_IMAGE_RESOURCE_ID` optionally reads a **separate account's inventory only**. It uses
 the same identity, but independent metadata/cache/error state; equal deployment names in two
@@ -687,8 +724,9 @@ az role definition list --name 'Cognitive Services OpenAI User' \
 
 The built-in **Cognitive Services OpenAI User** role currently includes
 `Microsoft.CognitiveServices/*/read` (including account/deployment ARM reads) and the
-OpenAI chat-completions data action. Therefore an additional **Reader is normally unnecessary**.
-Verify the live definition above and effective account permissions before changing anything.
+OpenAI chat-completions data action. Reading **one** account therefore needs no extra Reader,
+but **finding the other accounts of the resource group does**: assign Reader at the resource
+group scope (shown below). Verify the live definition above and effective account permissions before changing anything.
 The application needs neither subscription-wide Contributor nor Owner.
 
 **The next commands change cloud permissions and require deliberate operator consent and
@@ -701,8 +739,18 @@ test -n "$OBJECT_ID" && az role assignment create \
   --role 'Cognitive Services OpenAI User' --scope "$ACCOUNT_RESOURCE_ID" --output none
 ```
 
-Only if inspection establishes missing ARM read access (for example with a different custom
-inference role), and after checking tenant policy, may an operator deliberately add:
+To let the application find deployments in all accounts of the resource group, assign Reader at
+the **resource group** scope (not the subscription), after checking tenant policy:
+
+```bash
+test -n "$OBJECT_ID" && az role assignment create \
+  --assignee-object-id "$OBJECT_ID" --assignee-principal-type ServicePrincipal \
+  --role Reader --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$RESOURCE_GROUP" --output none
+```
+
+Only if inspection establishes missing ARM read access on a single account (for example with a
+different custom inference role), and after checking tenant policy, may an operator instead
+deliberately add:
 
 ```bash
 test -n "$OBJECT_ID" && az role assignment create \
@@ -736,7 +784,7 @@ assignment above. Prefer separate identities per application/environment.
 - Foundry inference allows at most **four concurrent calls**, rejects excess calls as busy,
   and never automatically retries them. Calls have a **90-second** timeout and **1 MiB**
   request/response limits. Discovery is bounded to **20 seconds per account**, within
-  **45 seconds total**, with at most **100 pages / 10,000 deployments**, **4 MiB per response**
+  **45 seconds for the configured accounts plus 40 seconds for the resource-group stage**, with at most **100 pages / 10,000 deployments**, **4 MiB per response**
   and **16 MiB total per account**.
 - For identity errors, check tenant/client IDs and secret expiry without displaying the
   secret. For 401/403, check identity, role scope, propagation and network policy. For
