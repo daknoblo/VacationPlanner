@@ -336,3 +336,60 @@ func TestFoundryUIReflectsDiscoveryWithoutAzureCalls(t *testing.T) {
 		t.Fatal("UI status polling triggered Azure work")
 	}
 }
+
+const (
+	groupMainAccount = "/subscriptions/11111111-1111-4111-8111-111111111111/resourcegroups/travel/providers/microsoft.cognitiveservices/accounts/travel"
+	groupNeighbour   = "/subscriptions/11111111-1111-4111-8111-111111111111/resourcegroups/travel/providers/microsoft.cognitiveservices/accounts/neighbour"
+)
+
+// groupFoundry has the chat deployment only in a neighbouring account.
+type groupFoundry struct{ stubFoundry }
+
+func (*groupFoundry) Snapshots(context.Context) ([]foundry.Snapshot, error) {
+	chat := foundry.Deployment{
+		Name: "astra", ResourceID: groupNeighbour, Model: "gpt-6.3-astra", ModelVersion: "1",
+		ModelFormat: "OpenAI", ProvisioningState: "Succeeded", ChatSupported: true,
+	}
+	return []foundry.Snapshot{
+		{Role: "main", ResourceID: groupMainAccount, Endpoint: "https://travel.openai.azure.com/openai/v1",
+			UpdatedAt: time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC), GroupIssue: "denied"},
+		{Role: "group", ResourceID: groupNeighbour, Endpoint: "https://neighbour.openai.azure.com/openai/v1",
+			UpdatedAt: time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC), Deployments: []foundry.Deployment{chat}},
+	}, nil
+}
+
+func (*groupFoundry) ResolveChat(_ context.Context, saved string) (foundry.Target, error) {
+	if saved != "astra" && saved != groupNeighbour+"/deployments/astra" {
+		return foundry.Target{}, errors.New("chat deployment not present in ARM catalog")
+	}
+	return foundry.Target{ResourceID: groupNeighbour, Deployment: "astra", Endpoint: "https://neighbour.openai.azure.com/openai/v1"}, nil
+}
+
+func TestFoundryGroupAccountsAreSelectableAndLegacyNamesUpgraded(t *testing.T) {
+	s, _ := foundryTestServer(t)
+	s.foundry = &groupFoundry{}
+	ctx := context.Background()
+	if err := s.store.PutSetting(ctx, s.foundrySettingKey("chat"), "astra"); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/settings", nil))
+	body := rec.Body.String()
+	for _, want := range []string{
+		`value="` + groupNeighbour + `/deployments/astra" selected`, "astra · neighbour", "Resource-group account: neighbour",
+		"could not be listed",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("settings missing %q", want)
+		}
+	}
+	s.qualifyFoundrySelection(ctx)
+	settings, err := s.store.GetSettings(ctx)
+	if err != nil || s.foundryDeployment(settings) != groupNeighbour+"/deployments/astra" {
+		t.Fatalf("legacy selection not bound to its account: %q %v", s.foundryDeployment(settings), err)
+	}
+	rec = postAISettings(s, "/settings/ai", url.Values{"deployment": {groupNeighbour + "/deployments/astra"}}, true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("saving a qualified selection failed: %d %s", rec.Code, rec.Body.String())
+	}
+}

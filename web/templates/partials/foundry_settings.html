@@ -6,7 +6,9 @@
 
   {{range .Catalogs}}
   <section class="foundry-card">
-    <h4>{{if eq .Role "main"}}{{t "settings.foundry.main"}}{{else}}{{t "settings.foundry.image"}}{{end}}</h4>
+    <h4>{{if eq .Role "main"}}{{t "settings.foundry.main"}}{{else if eq .Role "image"}}{{t "settings.foundry.image"}}{{else}}{{t "settings.foundry.group"}}: {{.AccountName}}{{end}}</h4>
+    {{if eq .GroupIssue "denied"}}<p class="form-error small">{{t "settings.foundry.group_denied"}}</p>
+    {{else if .GroupIssue}}<p class="form-error small">{{t "settings.foundry.group_failed"}}</p>{{end}}
     <dl class="foundry-metadata small">
       <dt>{{t "settings.foundry.account"}}</dt><dd><code>{{.ResourceID}}</code></dd>
       <dt>{{t "settings.foundry.endpoint"}}</dt>
@@ -44,7 +46,7 @@
         <option value="">{{t "settings.foundry.select_deployment"}}</option>
         {{if and .Deployment (not .SelectionValid)}}<option value="{{.Deployment}}" selected disabled>{{.Deployment}} — {{t "settings.foundry.invalid_saved"}}</option>{{end}}
         {{range .Choices}}
-        <option value="{{.Name}}"{{if eq .Name $.Data.Foundry.Deployment}} selected{{end}}>{{.Name}} — {{.Model}} {{.ModelVersion}}</option>
+        <option value="{{.Selection}}"{{if eq .Selection $.Data.Foundry.SelectedValue}} selected{{end}}>{{.Name}} · {{.AccountName}} — {{.Model}} {{.ModelVersion}}</option>
         {{end}}
       </select>
       {{if .SelectionError}}<p class="form-error">{{t "settings.foundry.selection_error"}}: {{.SelectionError}}</p>{{end}}

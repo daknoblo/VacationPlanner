@@ -22,6 +22,7 @@ type foundryConnection interface {
 
 type foundrySettingsView struct {
 	Deployment     string
+	SelectedValue  string
 	Choices        []foundry.Deployment
 	SelectionValid bool
 	Pending        bool
@@ -54,6 +55,7 @@ func (s *Server) StartAIDiscovery(ctx context.Context) func() {
 		if err := s.foundry.Refresh(ctx); err != nil {
 			s.log.Warn("startup AI discovery failed", "err", err)
 		}
+		s.qualifyFoundrySelection(ctx)
 	}()
 	return func() {
 		cancel()
@@ -68,6 +70,33 @@ func (s *Server) foundrySettingKey(kind string) string {
 
 func (s *Server) foundryDeployment(settings map[string]string) string {
 	return settings[s.foundrySettingKey("chat")]
+}
+
+// qualifyFoundrySelection upgrades a legacy bare deployment name to the
+// account-qualified form once discovery can resolve it unambiguously. A name
+// that cannot be resolved yet is left untouched.
+func (s *Server) qualifyFoundrySelection(ctx context.Context) {
+	select {
+	case s.aiSelectionGate <- struct{}{}:
+		defer func() { <-s.aiSelectionGate }()
+	case <-ctx.Done():
+		return
+	}
+	settings, err := s.settings(ctx)
+	if err != nil {
+		return
+	}
+	saved := s.foundryDeployment(settings)
+	if saved == "" || strings.Contains(saved, "/") {
+		return
+	}
+	target, err := s.foundry.ResolveChat(ctx, saved)
+	if err != nil || target.Selection() == saved {
+		return
+	}
+	if err := s.putSetting(ctx, s.foundrySettingKey("chat"), target.Selection()); err != nil {
+		s.log.Warn("saving account-qualified AI deployment failed", "err", err)
+	}
 }
 
 func chatTargetFingerprint(target foundry.Target) (string, error) {
@@ -91,8 +120,9 @@ func (s *Server) foundrySettings(ctx context.Context, settings map[string]string
 		Pending:     s.aiDiscoveries.Load() > 0,
 		ProbeStatus: "settings.foundry.not_checked",
 	}
-	if len(catalogs) > 0 {
-		for _, deployment := range catalogs[0].Deployments {
+	view.SelectedValue = view.Deployment
+	for _, catalog := range catalogs {
+		for _, deployment := range catalog.Deployments {
 			if deployment.ChatSupported {
 				view.Choices = append(view.Choices, deployment)
 			}
@@ -108,6 +138,7 @@ func (s *Server) foundrySettings(ctx context.Context, settings map[string]string
 		return view, nil //nolint:nilerr // Invalid selections are shown in Settings, not hidden behind HTTP 500.
 	}
 	view.SelectionValid = true
+	view.SelectedValue = target.Selection()
 	fingerprint, err := chatTargetFingerprint(target)
 	if err != nil {
 		return nil, err
@@ -143,7 +174,7 @@ func (s *Server) handleUpdateFoundrySettings(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	deployment := formStr(r, "deployment")
-	if !maxLen(deployment, 200) {
+	if !maxLen(deployment, 512) {
 		s.formError(w, r, "#ai-settings-error", i18n.FromContext(r.Context()).T("error.input_toolong"))
 		return
 	}
@@ -196,6 +227,7 @@ func (s *Server) handleFoundryDiscover(w http.ResponseWriter, r *http.Request) {
 	s.aiDiscoveries.Add(1)
 	err := s.foundry.Refresh(r.Context())
 	s.aiDiscoveries.Add(-1)
+	s.qualifyFoundrySelection(r.Context())
 	if err != nil {
 		s.log.Warn("AI discovery failed", "err", err)
 		s.foundryDiscoveryError(w, r, err)

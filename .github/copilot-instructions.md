@@ -39,8 +39,12 @@ a reverse proxy.
   Identity SDK's explicit `ClientSecretCredential` and **OpenAI v1** text Chat Completions.
   The endpoint is resolved automatically from validated ARM account endpoint metadata;
   matching OpenAI endpoints among same-account aliases have deterministic preference.
-  Settings displays the discovered endpoint/status read-only and offers a compatible
-  deployment select list, saved per account in SQLite, discovery refresh and an automatic
+  Discovery covers the anchor account plus every OpenAI/AIServices account of its (and
+  the image account's) resource group via ARM (Reader on the group; without it only the
+  configured accounts, with a warning). Deployments are identified by account + name,
+  and inference goes to the endpoint of the account hosting the selected deployment.
+  Settings displays the discovered endpoints/status read-only and offers a compatible
+  deployment select list ("deployment · account"), saved per anchor account in SQLite, discovery refresh and an automatic
   text probe. Refresh never automatically changes a saved deployment. There are no manual
   endpoint/model/version controls or AI environment overrides. Only text recommendations
   and suggestions plus cached travel-phrase cheatsheets are implemented; destination photos
