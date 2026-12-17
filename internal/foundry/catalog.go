@@ -175,7 +175,7 @@ func (c *Client) ValidateSelection(ctx context.Context, name string) error {
 
 // Only reviewed text Chat Completions models; future names and specialized
 // APIs must not become supported merely by matching a family prefix.
-var chatModelPattern = regexp.MustCompile(`^(gpt-4o(-mini)?|gpt-4\.1(-mini|-nano)?|gpt-5(-mini|-nano|-chat)?|gpt-5\.[12](-chat)?|gpt-5\.3-chat|gpt-5\.4(-mini|-nano)?|gpt-5\.5|gpt-5\.6-(sol|terra|luna)|gpt-6-astra|gpt-chat-latest|o1|o3(-mini)?|o4-mini)(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$`)
+var chatModelPattern = regexp.MustCompile(`^(gpt-4o(-mini)?|gpt-4\.1(-mini|-nano)?|gpt-5(-mini|-nano|-chat)?|gpt-5\.[12](-chat)?|gpt-5\.3-chat|gpt-5\.4(-mini|-nano)?|gpt-5\.5|gpt-5\.6-(sol|terra|luna)|gpt-6(\.[23])?-astra|gpt-chat-latest|o1|o3(-mini)?|o4-mini)(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$`)
 
 func classify(d *Deployment) {
 	d.ChatSupported, d.SupportsTemperature = false, false
